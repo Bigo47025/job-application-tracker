@@ -98,3 +98,59 @@ export function toCSV(jobs) {
   for (const j of jobs) rows.push(CSV_COLS.map(c => c === 'contacts' ? cell(j.contacts.map(x => [x.name, x.title, x.email, x.phone].filter(Boolean).join(' / ')).join('; ')) : c === 'stage' ? cell(STAGES.find(s => s.id === j.stage).label) : cell(j[c])).join(','));
   return rows.join('\r\n') + '\r\n';
 }
+
+// ---------- import + merge (JSON backups, this app's CSV, or the Job Finder add-on's CSV/tracker file) ----------
+export function parseCSV(text) {
+  const s = String(text).replace(/^\ufeff/, ''), rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (q) { if (ch === '"') { if (s[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && s[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim() !== ''));
+}
+const unformula = v => /^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v;
+const ALIASES = { title: 'role', 'job title': 'role', position: 'role', url: 'link', 'job link': 'link', status: 'stage', 'follow up': 'followUp', followup: 'followUp', 'salary min': 'salaryMin', 'salary max': 'salaryMax', 'salary period': 'salaryPeriod' };
+export function fromCSV(text) {
+  const rows = parseCSV(text); if (rows.length < 2) throw new Error('No rows in that CSV');
+  const keys = rows[0].map(h => { const k = h.trim(); const lk = k.toLowerCase(); return ALIASES[lk] || CSV_COLS.find(c => c.toLowerCase() === lk) || null; });
+  if (!keys.includes('company') && !keys.includes('role')) throw new Error('That CSV has no company or role column');
+  return rows.slice(1).map(r => {
+    const o = {}; keys.forEach((k, i) => { if (k) o[k] = unformula((r[i] || '').trim()); });
+    const st = STAGES.find(s => s.label.toLowerCase() === String(o.stage || '').toLowerCase() || s.id === String(o.stage || '').toLowerCase());
+    o.stage = st ? st.id : 'wishlist';
+    o.contacts = String(o.contacts || '').split(';').map(x => x.trim()).filter(Boolean).map(x => { const p = x.split(' / ').map(y => y.trim()); const email = p.find(y => /@/.test(y)) || ''; const phone = p.find(y => /\d{3}.*\d{4}/.test(y) && !/@/.test(y)) || ''; const rest = p.filter(y => y !== email && y !== phone); return { name: rest[0] || '', title: rest[1] || '', email, phone, note: '' }; });
+    if (!o.history) o.history = [{ stage: o.stage, date: valid(o.added) ? o.added : today() }];
+    return normalizeJob(o);
+  }).filter(j => j.company || j.role);
+}
+export function parseImport(text, filename = '') {
+  const t = String(text).trim();
+  if (/\.json$/i.test(filename) || t.startsWith('{') || t.startsWith('[')) { const raw = JSON.parse(t); return normalize(Array.isArray(raw) ? { jobs: raw } : raw).jobs; }
+  return fromCSV(t);
+}
+const squish = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const normLink = s => String(s || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+export function jobKeys(j) { const k = []; if (normLink(j.link)) k.push('l:' + normLink(j.link)); if (squish(j.company) || squish(j.role)) k.push('c:' + squish(j.company) + '|' + squish(j.role)); return k; }
+// Adds new jobs and folds duplicates (same link, or same company + role) into the existing card without losing anything.
+export function mergeJobs(existing, incoming) {
+  const jobs = existing.map(j => JSON.parse(JSON.stringify(j))); const index = new Map();
+  const reg = j => jobKeys(j).forEach(k => index.set(k, j)); jobs.forEach(reg);
+  let added = 0, updated = 0, skipped = 0;
+  for (const inc of incoming) {
+    const hit = jobKeys(inc).map(k => index.get(k)).find(Boolean) || jobs.find(j => j.id === inc.id && j.company === inc.company);
+    if (!hit) { const n = { ...inc }; if (jobs.some(j => j.id === n.id)) n.id = uid(); jobs.push(n); reg(n); added++; continue; }
+    const before = JSON.stringify(hit);
+    for (const k of ['company', 'role', 'location', 'link', 'salaryMin', 'salaryMax', 'applied', 'interview', 'decision', 'followUp']) if ((hit[k] === '' || hit[k] == null) && inc[k] !== '' && inc[k] != null) hit[k] = inc[k];
+    if (inc.notes && !hit.notes.includes(inc.notes.trim())) hit.notes = [hit.notes, inc.notes.trim()].filter(Boolean).join('\n\n');
+    for (const c of inc.contacts) if (!hit.contacts.some(x => (x.email && x.email === c.email) || (x.name && x.name === c.name))) hit.contacts.push({ ...c, id: uid() });
+    if (STAGE_IDS.indexOf(inc.stage) > STAGE_IDS.indexOf(hit.stage)) { hit.stage = inc.stage; hit.history.push({ stage: inc.stage, date: today() }); }
+    hit.priority = Math.max(hit.priority, inc.priority);
+    if (JSON.stringify(hit) !== before) { updated++; reg(hit); } else skipped++;
+  }
+  return { jobs, added, updated, skipped };
+}

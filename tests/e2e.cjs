@@ -89,13 +89,30 @@ async function waitDownload(dir, ext, before) { for (let i = 0; i < 60; i++) { c
     await page.evaluate(() => document.querySelector('[data-act=clear]').click()); await sleep(200);
     ok((await jobs()).length === 0 && await page.$$eval('.col-empty', e => e.length) === 5, 'start over empties the board');
     await (await page.$('#importFile')).uploadFile(f); await sleep(400);
-    ok((await jobs()).length === 12, 'JSON backup restores'); }
+    ok((await jobs()).length === 12, 'JSON backup restores');
+    await (await page.$('#mergeFile')).uploadFile(f); await sleep(400);
+    ok((await jobs()).length === 12, 'merging the same backup again adds no duplicates');
+    // a real export from the Job Finder add-on: one job already on the board, one new
+    const JF = require(path.join(__dirname, 'fixtures/job-finder-saved.cjs'));
+    const existing = JSON.parse(fs.readFileSync(f, 'utf8')).jobs[0];
+    const saved = [Object.assign(JF.makeSaved({ title: existing.role, company: existing.company, url: existing.link || '', boardName: 'Example board' }), { status: 'Applied' }),
+      JF.makeSaved({ title: 'Merge Test Planner', company: 'Imported Example Co', location: 'Remote', url: 'https://example.com/jobs/merge-test', boardName: 'Example board' })];
+    const csvPath = path.join(dl, 'job-finder-saved.csv'); fs.writeFileSync(csvPath, JF.toCsv(saved));
+    await (await page.$('#mergeFile')).uploadFile(csvPath); await sleep(400);
+    ok((await jobs()).length === 13, 'Job Finder CSV merges: 1 new job added, the duplicate folded in');
+    ok(await page.evaluate(() => document.body.innerText.includes('Imported Example Co')), 'merged job shows on the board');
+    const tf = path.join(dl, 'job-finder-tracker.json'); fs.writeFileSync(tf, JSON.stringify(JF.toTrackerFile(saved)));
+    await (await page.$('#mergeFile')).uploadFile(tf); await sleep(400);
+    ok((await jobs()).length === 13, 'Job Finder tracker file merges with no duplicates');
+    const bad = path.join(dl, 'bad.csv'); fs.writeFileSync(bad, 'hello,world\n1,2\n');
+    await (await page.$('#mergeFile')).uploadFile(bad); await sleep(300);
+    ok((await jobs()).length === 13 && /Could not read/.test(await page.$eval('#toast', e => e.textContent)), 'a wrong file is refused without touching the board'); }
   await page.reload({ waitUntil: 'networkidle0' }); await sleep(200);
-  ok((await jobs()).length === 12, 'board survives a reload (localStorage)');
+  ok((await jobs()).length === 13, 'board survives a reload (localStorage)');
   // delete
   await page.evaluate(() => document.querySelector('.jcard .open').click()); await sleep(200);
   await page.evaluate(() => document.querySelector('[data-act=ed-delete]').click()); await sleep(200);
-  ok((await jobs()).length === 11, 'delete a job');
+  ok((await jobs()).length === 12, 'delete a job');
   const unlabeled = await page.evaluate(() => { document.querySelector('.actions [data-act=new]').click(); const r = [...document.querySelectorAll('input:not([type=file]),select,textarea')].filter(e => !(e.labels && e.labels.length) && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby')).map(e => e.outerHTML.slice(0, 80)); document.querySelector('#editor').close(); return r; });
   ok(!unlabeled.length, 'every form control has a label', unlabeled.join(' | '));
   await page.screenshot({ path: path.join(out, 'board.png') });

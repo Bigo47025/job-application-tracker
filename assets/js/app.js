@@ -1,5 +1,5 @@
 // Job Application Tracker: board, editor, reminders, stats, import/export.
-import { KEY, STAGES, STAGE_IDS, newJob, normalize, normalizeJob, moveJob, followUpState, dueFollowUps, stats, salaryText, toCSV, uid } from './model.js';
+import { KEY, STAGES, STAGE_IDS, newJob, normalize, normalizeJob, moveJob, followUpState, dueFollowUps, stats, salaryText, toCSV, uid, parseImport, mergeJobs } from './model.js';
 import { today, addDays, nice, ago, daysBetween, valid } from './dates.js';
 import { sampleJobs } from './sample.js';
 
@@ -139,6 +139,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'importFile') importJson(e.target);
+  if (e.target.id === 'mergeFile') importMerge(e.target);
   else if (draft && e.target.dataset.f) draft[e.target.dataset.f] = e.target.value;
 });
 document.addEventListener('submit', e => { if (e.target.id === 'edForm') { e.preventDefault(); if (saveDraft()) { $('#editor').close(); draft = null; } } });
@@ -167,8 +168,17 @@ document.addEventListener('click', e => {
     case 'clear': if (confirm('Delete every job and start over? This cannot be undone.')) { data = { v: 1, jobs: [] }; save(); render(); toast('Board cleared'); } break;
   }
 });
+async function importMerge(inp) {
+  const f = inp.files[0]; inp.value = ''; if (!f) return;
+  let incoming; try { incoming = parseImport(await f.text(), f.name); } catch (e) { toast('Could not read that file. Use a tracker backup (.json), a tracker CSV or a Job Finder export.'); return; }
+  if (!incoming.length) { toast('No jobs found in that file'); return; }
+  const r = mergeJobs(data.jobs, incoming); data.jobs = r.jobs; save(); render();
+  const dup = r.updated + r.skipped;
+  toast(`Imported ${r.added} new job${r.added === 1 ? '' : 's'}` + (dup ? `, ${dup} already on your board${r.updated ? ` (${r.updated} updated)` : ''}` : ''));
+}
 async function importJson(inp) {
   const f = inp.files[0]; inp.value = ''; if (!f) return;
+  if (data.jobs.length && !confirm('Opening a backup replaces your board. To add jobs instead, use Import and merge. Continue?')) return;
   try { data = normalize(JSON.parse(await f.text())); save(); render(); toast(`Backup opened: ${data.jobs.length} jobs`); } catch (e) { toast('That file is not a Job Application Tracker backup'); }
 }
 function setView(v) {

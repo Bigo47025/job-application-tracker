@@ -29,6 +29,7 @@ A free kanban board for your job search. Drag jobs from **Wishlist → Applied �
 | **Stats** | Response rate, interview rate, offers, average days to a reply, jobs by stage, a funnel, and applications per week for the last 8 weeks |
 | **Search** | Filter by company, role, location, notes or contact name |
 | **Export** | CSV spreadsheet (opens in Excel or Google Sheets, safe against formula injection) and JSON backup / restore |
+| **Import and merge** | **File → Import and merge** adds jobs from a tracker backup (.json), a tracker CSV, or the [Job Finder add-on](https://bigo47025.github.io/job-finder-extension/)'s CSV or tracker file *without replacing your board*. Duplicates (same posting link, or same company and role) are folded into the existing card: empty fields are filled, notes and contacts are added, and the stage only moves forward. Importing the same file twice changes nothing |
 | **Everywhere** | Swipeable full-width columns on phones, accessible dialog editor, every field labeled |
 
 ## Screenshots
@@ -73,9 +74,9 @@ python3 -m http.server 8080   # then open http://localhost:8080
 #### Tests
 
 ```sh
-npm test                                   # 11 unit tests: stage moves, reminders, stats, CSV escaping, import cleanup
+npm test                                   # 15 unit tests: stage moves, reminders, stats, CSV escaping and round trip, merge and de-duplication
 npm i --no-save puppeteer-core
-node tests/e2e.cjs http://127.0.0.1:8080/  # 29 end-to-end checks in headless Chrome
+node tests/e2e.cjs http://127.0.0.1:8080/  # 34 end-to-end checks in headless Chrome, incl. merging a real Job Finder export
 ```
 
 ## Project structure
@@ -105,6 +106,7 @@ job-application-tracker/
 │   ├── hero.png  # README hero image
 │   └── social-preview.png  # 1280×640 link preview image
 ├── tests/  # automated tests
+│   ├── fixtures/job-finder-saved.cjs  # the Job Finder add-on's export code, used to make test files
 │   ├── e2e.cjs
 │   └── model.test.mjs
 ├── index.html  # the page (GitHub Pages serves it from the repo root)
@@ -117,7 +119,11 @@ job-application-tracker/
 ### Credits
 
 - [Inter](https://github.com/rsms/inter) font (SIL Open Font License 1.1), bundled in `assets/vendor/fonts/`.
-- Part of a free career toolkit with [Resume Builder](https://bigo47025.github.io/resume-builder/) and [Cover Letter Builder](https://bigo47025.github.io/cover-letter-builder/).
+
+## Part of a free career toolkit
+
+All six run in the browser with no sign-up and cross-link in their footers:
+[Resume Builder](https://bigo47025.github.io/resume-builder/) · [Cover Letter Builder](https://bigo47025.github.io/cover-letter-builder/) · [Job Application Tracker](https://bigo47025.github.io/job-application-tracker/) · [Job Finder add-on](https://bigo47025.github.io/job-finder-extension/) · [Job Post Decoder](https://bigo47025.github.io/job-post-decoder/) · [Interview Prep Cards](https://bigo47025.github.io/interview-prep-cards/)
 
 ## License
 
